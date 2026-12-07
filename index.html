@@ -190,7 +190,11 @@ function groupAreas(){const areas=people().map(p=>p.preferredArea).filter(Boolea
 function eligible(x){return x&&groupAreas().some(a=>isNear(x.area,a))&&(x.period==='both'||x.period===s.period)&&(!x.age||people().every(p=>p.age>=x.age))}
 function pool(){return venues.filter(eligible).filter(x=>s.vibe==='mixed'||x.vibe===s.vibe||x.vibe==='nightlife'&&s.vibe==='games'&&x.kind==='arcade'||x.vibe==='outdoors'&&s.vibe==='culture'||x.kind==='music'&&s.vibe==='nightlife').sort((a,b)=>preferenceScore(b)-preferenceScore(a)||a.price-b.price)}
 function preferenceScore(x){return people().reduce((score,p)=>score+(p.interest===x.vibe||p.interest==='music'&&x.kind==='music'||p.interest==='games'&&x.kind==='arcade'?1:0),0)}
-function recommend(force=false){let a=pool();if(!a.length)return [];let affordable=a.filter(x=>x.price<=minBudget());if(!affordable.length)return [];let count=Math.min(3,affordable.length);let seed=s.sequence%affordable.length;let chosen=[];for(let i=0;i<affordable.length&&chosen.length<count;i++){let x=affordable[(seed+i)%affordable.length];if(spent(chosen)+x.price<=minBudget())chosen.push(x.id)}return chosen}
+function pythonResult(path, payload){
+  if(location.protocol==='file:' || location.hostname.endsWith('github.io'))return null;
+  try{const req=new XMLHttpRequest();req.open('POST',path,false);req.setRequestHeader('Content-Type','application/json');req.send(JSON.stringify(payload));if(req.status===200)return JSON.parse(req.responseText);}catch(e){}return null;
+}
+function recommend(force=false){let a=pool();const result=pythonResult("/api/recommend",{pool:a,budget:minBudget(),sequence:s.sequence});if(result&&Array.isArray(result.stops))return result.stops;if(!a.length)return [];let affordable=a.filter(x=>x.price<=minBudget());if(!affordable.length)return [];let count=Math.min(3,affordable.length);let seed=s.sequence%affordable.length;let chosen=[];for(let i=0;i<affordable.length&&chosen.length<count;i++){let x=affordable[(seed+i)%affordable.length];if(spent(chosen)+x.price<=minBudget())chosen.push(x.id)}return chosen}
 function showRescue(){if(!people().length)return;let invalid=s.stops.some(id=>!eligible(v(id)))||totalCost()>minBudget();if(!invalid)return;let next=[];let opts=pool();for(let id of s.stops){let x=v(id);if(eligible(x)&&!next.includes(id)&&spent(next)+x.price<=minBudget())next.push(id);else{let replacement=opts.find(y=>!next.includes(y.id)&&spent(next)+y.price<=minBudget());if(replacement)next.push(replacement.id)}}if(JSON.stringify(next)===JSON.stringify(s.stops))return;proposal={before:[...s.stops],after:next};$('before').innerHTML=proposal.before.map(id=>`<li>${escape(v(id)?.name||'Unknown')} — ${money(v(id)?.price||0)}</li>`).join('');$('after').innerHTML=proposal.after.map(id=>`<li>${escape(v(id)?.name||'Unknown')} — ${money(v(id)?.price||0)}</li>`).join('');$('rescueExplanation').textContent='The group budget, age eligibility, neighborhood, or time changed. Review the smallest practical adjustment.';$('modal').classList.add('show')}
 function change(fn,rescue=true){snapshot();fn();persist();render();if(rescue)showRescue()}
 function notify(message){feedback=message;$("actionFeedback").textContent=message}
@@ -500,7 +504,7 @@ function slotList(){
   });
   return [...new Map([...suggested,...extra].map(x=>[x.id,x])).values()].sort((a,b)=>a.id.localeCompare(b.id));
 }
-function commonSlots(){return slotList().filter(slot=>people().length>0&&people().every(p=>Array.isArray(s.availability?.[p.id])&&s.availability[p.id].includes(slot.id)))}
+function commonSlots(){const result=pythonResult("/api/common-slots",{slots:slotList(),attendees:people().map(p=>({id:p.id})),availability:s.availability||{}});if(result&&Array.isArray(result.slots))return result.slots;return slotList().filter(slot=>people().length>0&&people().every(p=>Array.isArray(s.availability?.[p.id])&&s.availability[p.id].includes(slot.id)))}
 // Near matches are suggestions, not confirmations: each friend has chosen a time
 // within 90 minutes of the proposed start on the SAME calendar date.
 function nearbySlots(){
